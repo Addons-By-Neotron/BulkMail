@@ -104,6 +104,7 @@ L["Share one set of AutoSend rules between your Alliance and Horde characters on
 L["Share rules between factions"] = "Partager les règles entre les factions"
 L["Sink"] = "Récepteur"
 L["Stop sharing rules? Each faction keeps its own copy of the current rules."] = "Arrêter de partager les règles ? Chaque faction conserve sa propre copie des règles actuelles."
+L["The mail attachment slots did not clear. Close and reopen the mailbox before retrying."] = "Les emplacements de pièces jointes ne se sont pas vidés. Fermez et rouvrez la boîte aux lettres avant de réessayer."
 L["The minimum quality level matched for automatic destinations for equippable items / gear."] = "Qualité minimale requise pour envoyer automatiquement les objets équipables"
 L["The minimum quality level matched for automatic destinations."] = "Qualité minimale requise pour envoyer automatiquement les objets."
 L["These rules send the same items to different characters, but an item can only go to one of them. Click a rule to change its destination, or click a character on the left to send every conflicting rule there."] = "Ces règles envoient les mêmes objets à des personnages différents, mais un objet ne peut aller qu'à un seul. Cliquez sur une règle pour changer sa destination, ou sur un personnage à gauche pour lui envoyer toutes les règles en conflit."

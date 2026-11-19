@@ -104,6 +104,7 @@ L["Share one set of AutoSend rules between your Alliance and Horde characters on
 L["Share rules between factions"] = "在陣營間共用規則"
 L["Sink"] = "僅接收"
 L["Stop sharing rules? Each faction keeps its own copy of the current rules."] = "停止共用規則嗎? 每個陣營將保留目前規則的各自副本."
+L["The mail attachment slots did not clear. Close and reopen the mailbox before retrying."] = "郵件附件欄未能清空。請關閉並重新開啟郵箱後再試。"
 L["The minimum quality level matched for automatic destinations for equippable items / gear."] = "可裝備物品 / 裝備的自動目的郵件所符合的最低品質."
 L["The minimum quality level matched for automatic destinations."] = "自動目的郵件所符合的最低品質."
 L["These rules send the same items to different characters, but an item can only go to one of them. Click a rule to change its destination, or click a character on the left to send every conflicting rule there."] = "這些規則會將相同的物品寄給不同的角色, 但一件物品只能寄給其中一個。點擊一條規則可更改其目的郵件, 或點擊左側的角色將所有衝突規則寄給該角色."

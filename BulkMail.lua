@@ -39,6 +39,7 @@ local GetItemSubClassInfo = GetItemSubClassInfo or (C_Item and C_Item.GetItemSub
 local IsEquippableItem = IsEquippableItem or (C_Item and C_Item.IsEquippableItem)
 local GetSendMailItem = GetSendMailItem
 local GetSendMailItemLink = GetSendMailItemLink
+local HasSendMailItem = HasSendMailItem
 local GetSendMailPrice = GetSendMailPrice
 local ITEM_BIND_ON_EQUIP = ITEM_BIND_ON_EQUIP
 local ITEM_BIND_ON_PICKUP = ITEM_BIND_ON_PICKUP
@@ -132,6 +133,15 @@ if not GetContainerNumSlots then
         item.hyperLink, item.isFiltered, item.hasNoValue, item.itemID, item.isBound
     end
     PickupContainerItem = C_Container.PickupContainerItem
+end
+
+-- Index of the first filled attachment slot in the Send Mail frame, or nil.
+local function firstSendMailItemSlot()
+    for slot = 1, ATTACHMENTS_MAX_SEND do
+        if HasSendMailItem(slot) then
+            return slot
+        end
+    end
 end
 
 --[[----------------------------------------------------------------------------
@@ -1113,12 +1123,40 @@ end
 
 BulkMail.PLAYER_ENTERING_WORLD = BulkMail.MAIL_CLOSED  -- MAIL_CLOSED doesn't get called if, for example, the player accepts a port with the mail window open
 
+local SLOT_CLEAR_DELAY = 0.1
+local SLOT_CLEAR_MAX_TRIES = 50  -- about 5 seconds
+
 function mod:MAIL_SEND_SUCCESS()
     if self._sendingBulk then
         self:RefreshSendQueueGUI()
-        -- Small delay to let WoW process the sent mail before loading the next one
-        self:ScheduleTimer("Send", 0.1, self._sendCOD)
+        -- The client can report success before the attachment slots are
+        -- emptied. Sending then would mail the stale items again, so wait
+        -- until every slot is clear before loading the next batch.
+        self._slotClearTries = 0
+        self:ScheduleSlotClearCheck()
     end
+end
+
+function mod:ScheduleSlotClearCheck()
+    if self._slotClearTimer then
+        self:CancelTimer(self._slotClearTimer)
+    end
+    self._slotClearTimer = self:ScheduleTimer("ContinueBulkSend", SLOT_CLEAR_DELAY)
+end
+
+function mod:ContinueBulkSend()
+    self._slotClearTimer = nil
+    if not self._sendingBulk then return end
+    if firstSendMailItemSlot() then
+        self._slotClearTries = (self._slotClearTries or 0) + 1
+        if self._slotClearTries >= SLOT_CLEAR_MAX_TRIES then
+            self:Print(L["The mail attachment slots did not clear. Close and reopen the mailbox before retrying."])
+            self:StopBulkSend()
+            return
+        end
+        return self:ScheduleSlotClearCheck()
+    end
+    self:Send(self._sendCOD)
 end
 
 function mod:SECURE_TRANSFER_CANCEL()
@@ -1175,7 +1213,7 @@ end
 
 
 function mod:SendMailFrame_CanSend()
-    if sendCache and next(sendCache) or GetSendMailItem(1) or SendMailSendMoneyButton:GetChecked() and MoneyInputFrame_GetCopper(SendMailMoney) > 0 then
+    if sendCache and next(sendCache) or firstSendMailItemSlot() or SendMailSendMoneyButton:GetChecked() and MoneyInputFrame_GetCopper(SendMailMoney) > 0 then
         SendMailMailButton:Enable()
         SendMailCODButton:Enable()
     end
@@ -1221,7 +1259,14 @@ function mod:SendMailMailButton_OnClick(frame, a1)
     self._sendCOD = SendMailCODButton:GetChecked() and MoneyInputFrame_GetCopper(SendMailMoney)
     -- frame is SendMailMailButton only when the Blizzard Send button was clicked
     local bulk = frame ~= SendMailMailButton or self.db.profile.blizzardSendsQueue
-    if bulk and (GetSendMailItem(1) or sendCache and next(sendCache)) then
+    if bulk and (firstSendMailItemSlot() or sendCache and next(sendCache)) then
+        -- Keep a subject the player typed; otherwise each batch gets a
+        -- subject named after its own items.
+        local subject = SendMailSubjectEditBox:GetText()
+        if subject == '' or subject == SendMailFrame.previousItem then
+            subject = nil
+        end
+        self._bulkSubject = subject
         organizeSendCache()
         self._sendingBulk = true
         self:Send(self._sendCOD)
@@ -1313,8 +1358,9 @@ end
 -- destinations from BulkMail's send queue and sends them.
 local suffix = SUFFIX_CHAR  -- for ensuring subject uniqueness to help BMI's "selected item" features
 function mod:Send(cod)
-    if GetSendMailItem(1) then
-        SendMailNameEditBox:SetText((sendDest ~= '' and sendDest or rulesCacheDest(GetSendMailItemLink(1)) or self.db.char.defaultDestination) or '')
+    local attachedSlot = firstSendMailItemSlot()
+    if attachedSlot then
+        SendMailNameEditBox:SetText((sendDest ~= '' and sendDest or rulesCacheDest(GetSendMailItemLink(attachedSlot)) or self.db.char.defaultDestination) or '')
         if SendMailNameEditBox:GetText() ~= '' then
             if not self:CheckRecipient(SendMailNameEditBox:GetText(), function() self:Send(cod) end, function() self:StopBulkSend() end) then
                 return
@@ -1335,15 +1381,34 @@ function mod:Send(cod)
         if not self:CheckRecipient(dest, function() self:Send(cod) end, function() self:StopBulkSend() end) then
             return
         end
-        local bag, slot
+        -- Name the mail after the first item, like Blizzard does. When every
+        -- attachment is the same item, show the total count across stacks.
+        local bag, slot, itemName, firstID, firstStack, totalCount
+        local sameItem = true
         for i=1, min(self.db.char.attachMulti and ATTACHMENTS_MAX_SEND or 1, #bagslots) do
             bag, slot = unpack(tremove(bagslots))
+            local link = GetContainerItemLink(bag, slot)
+            local id = link and linkToId(link)
+            local stack = select(2, GetContainerItemInfo(bag, slot)) or 1
+            if i == 1 then
+                itemName = link and (GetItemInfo(link) or strmatch(link, "%[(.-)%]"))
+                firstID, firstStack, totalCount = id, stack, stack
+            elseif id == firstID then
+                totalCount = totalCount + stack
+            else
+                sameItem = false
+            end
             PickupContainerItem(bag, slot)
             ClickSendMailItemButton(i)
         end
         destSendCache[dest] = next(bagslots) and bagslots or del(bagslots)
 
-        SendMailSubjectEditBox:SetText(SendMailSubjectEditBox:GetText()..suffix)
+        local subject = self._bulkSubject
+        if not subject then
+            local count = sameItem and totalCount or firstStack
+            subject = itemName and (count and count > 1 and fmt("%s (%d)", itemName, count) or itemName) or ''
+        end
+        SendMailSubjectEditBox:SetText(subject..suffix)
         if cod then
             SendMailSendMoneyButton:SetChecked(nil)
             MoneyInputFrame_SetCopper(SendMailMoney, cod)
@@ -1358,14 +1423,20 @@ function mod:Send(cod)
         SendMailNameEditBox:SetText('')
         sendDest = ''
         self._sendingBulk = false
+        self._bulkSubject = nil
         return sendCacheCleanup()
     end
 end
 
 function mod:StopBulkSend()
+    if self._slotClearTimer then
+        self:CancelTimer(self._slotClearTimer)
+        self._slotClearTimer = nil
+    end
     cacheLock = false
     self._sendingBulk = false
     self._sendCOD = nil
+    self._bulkSubject = nil
 end
 
 -- Send the container slot's item immediately to its autosend destination

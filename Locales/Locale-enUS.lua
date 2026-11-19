@@ -114,6 +114,7 @@ L["(in %s)"] = true
 L["%s is not one of your characters. Send the mail anyway?"] = true
 L["Ask before sending mail to a character that is not yours or an AutoSend destination."] = true
 L["Confirm other players"] = true
+L["The mail attachment slots did not clear. Close and reopen the mailbox before retrying."] = true
 L["Blizzard Send sends queue"] = true
 L["Clicking the Send button in the default mail window also sends the BulkMail queue. When off, only the BulkMail Send button sends the queue."] = true
 L["Don't ask again"] = true
