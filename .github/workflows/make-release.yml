@@ -22,7 +22,8 @@ jobs:
     # specify the environment variables used by the packager, matching the secrets from the project on GitHub
     env:
       CF_API_KEY: ${{ secrets.CF_API_KEY }}
-      WOWI_API_TOKEN: ${{ secrets.WOWI_API_TOKEN }}
+      # WoWInterface has no beta channel, so alpha/beta tags (e.g. 20261202-beta) skip it
+      WOWI_API_TOKEN: ${{ !(contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta')) && secrets.WOWI_API_TOKEN || '' }}
       WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
       GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}  # "GITHUB_TOKEN" is a secret always provided to the workflow
                                                  # for your own token, the name cannot start with "GITHUB_"
