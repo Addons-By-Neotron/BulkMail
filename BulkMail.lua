@@ -3723,11 +3723,19 @@ function mod:ShowSendQueueGUI()
         -- When TSM is active and inbox is showing, anchor to the right of the inbox
         local mailFrame, isTSM = MagicUtil:GetMailFrame()
         tooltip:ClearAllPoints()
-        local inboxGUI = BulkMailInbox and BulkMailInbox.inboxGUI
-        local inboxToolbar = BulkMailInbox and BulkMailInbox._toolbar
-        if isTSM and inboxGUI and inboxGUI:IsShown() then
-            local anchor = inboxToolbar and inboxToolbar:IsShown() and inboxToolbar or inboxGUI
-            tooltip:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 5, 0)
+        local inboxAnchor
+        if BulkMailInbox and BulkMailInbox.GetAnchorFrame then
+            inboxAnchor = BulkMailInbox:GetAnchorFrame()
+        else
+            -- older Bulk Mail Inbox versions
+            local inboxGUI = BulkMailInbox and BulkMailInbox.inboxGUI
+            local inboxToolbar = BulkMailInbox and BulkMailInbox._toolbar
+            if inboxGUI and inboxGUI:IsShown() then
+                inboxAnchor = inboxToolbar and inboxToolbar:IsShown() and inboxToolbar or inboxGUI
+            end
+        end
+        if isTSM and inboxAnchor then
+            tooltip:SetPoint("TOPLEFT", inboxAnchor, "TOPRIGHT", 5, 0)
         elseif isTSM then
             tooltip:SetPoint("TOPLEFT", mailFrame, "TOPRIGHT", 5, 0)
         else
