@@ -1038,13 +1038,17 @@ function mod:MAIL_SHOW()
     if not mailIsVisible then
         mailIsVisible = true
         if rulesAltered then rulesCacheBuild() end
-        if ContainerFrameItemButton_OnModifiedClick then
+        -- Pick by bag frame system, not by ContainerFrameItemButton_OnModifiedClick:
+        -- other addons may define that global on clients using the modern bag frames (Forever).
+        if ContainerFrame_Update and ContainerFrameItemButton_OnModifiedClick then
             self:SecureHook('ContainerFrameItemButton_OnModifiedClick')
             self:SecureHook('ContainerFrame_Update')
-        else
+        elseif ContainerFrameUtil_EnumerateContainerFrames then
             self:SecureHook('HandleModifiedItemClick')
             for _, frame in ContainerFrameUtil_EnumerateContainerFrames() do
-                self:SecureHook(frame, "Update", 'ContainerFrame_Update')
+                if type(frame.Update) == "function" then
+                    self:SecureHook(frame, "Update", 'ContainerFrame_Update')
+                end
             end
         end
         self:SecureHook('SendMailFrame_CanSend')
