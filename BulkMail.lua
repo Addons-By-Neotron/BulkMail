@@ -3566,13 +3566,21 @@ local function onSendClick()
     if sendCache then mod:SendMailMailButton_OnClick() end
 end
 
+-- The recipient bar is parented to the pooled LibQTip frame. Detach it whenever
+-- that frame is released, or it rides along on the next addon's tooltip.
+local function _detachRecipientBar()
+    local bar = mod._recipientBar
+    if bar then
+        bar:Hide()
+        bar:ClearAllPoints()
+        bar:SetParent(UIParent)
+    end
+end
+
 function mod:HideSendQueueGUI()
+    _detachRecipientBar()
     _QTipClose(BulkMail.sendQueueTooltip)
     BulkMail.sendQueueTooltip = nil
-    if mod._recipientBar then
-        mod._recipientBar:Hide()
-        mod._recipientBar:SetParent(nil)
-    end
 end
 
 function mod:RefreshSendQueueGUI()
@@ -3700,7 +3708,10 @@ function mod:ShowSendQueueGUI()
     local tooltip = BulkMail.sendQueueTooltip
     if not tooltip then
         tooltip = QTIP:Acquire("BulkMail3SendQueueTooltip")
-        tooltip.OnRelease = function() BulkMail.sendQueueTooltip = nil end
+        tooltip.OnRelease = function()
+            _detachRecipientBar()
+            BulkMail.sendQueueTooltip = nil
+        end
         tooltip:EnableMouse(true)
         tooltip:SetScript("OnDragStart", tooltip.StartMoving)
         tooltip:SetScript("OnDragStop", function()
