@@ -16,7 +16,15 @@ local filePrefix = "../"
 	List of all files to parse
 ]]
 local files = {
-   "BulkMail.lua", 
+   "Init.lua",
+   "Rules.lua",
+   "Queue.lua",
+   "QueueModel.lua",
+   "Core.lua",
+   "Send.lua",
+   "Recipients.lua",
+   "UI/RulesEditor.lua",
+   "UI/Legacy.lua",
 }
 
 --[[
