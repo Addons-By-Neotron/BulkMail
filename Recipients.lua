@@ -29,6 +29,26 @@ local function setupRecipients()
     local approvedThisSession = {}
     local blizzardSource  -- SendMailNameEditBox's own autocomplete, while we override it
 
+    -- WoW Forever has no realms: names are unique, can hold spaces, and the
+    -- client's realm name is an internal string that comes and goes. There
+    -- a character is known by its name alone.
+    local build = select(4, GetBuildInfo()) or 0
+    local noRealms = (WOW_PROJECT_CAMELOT and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT)
+        or (build >= 16000 and build < 17000) or false
+
+    -- Forever: drop a "-realm" tail the client or an older version added.
+    local function stripRealm(name)
+        local normalized = GetNormalizedRealmName and GetNormalizedRealmName()
+        local plain = (GetRealmName and GetRealmName() or ""):gsub("[%s%-]", "")
+        for _, realm in ipairs({ normalized or "", plain, "" }) do
+            local tail = "-" .. realm
+            if #name > #tail and name:sub(-#tail) == tail then
+                return name:sub(1, -#tail - 1)
+            end
+        end
+        return name
+    end
+
     local function currentRealm()
         local realm = GetNormalizedRealmName and GetNormalizedRealmName()
         if not realm or realm == "" then
@@ -41,6 +61,7 @@ local function setupRecipients()
     local function normalize(name)
         name = strmatch(name or "", "^%s*(.-)%s*$")
         if name == "" then return nil end
+        if noRealms then return strlower(stripRealm(name)) end
         local char, realm = strmatch(name, "^(.-)%-(.+)$")
         if not char or char == "" then
             char, realm = name, currentRealm()
@@ -52,6 +73,19 @@ local function setupRecipients()
     -- Remembers every character that logs in with BulkMail enabled.
     function mod:RecordCharacter()
         local name = (GetUnitName and GetUnitName("player")) or UnitName("player")
+        if noRealms then
+            -- Older versions stored "Name-realm" under a realm that kept
+            -- changing, so one character got several entries. Stored realms
+            -- never hold a dash: everything after the last one goes.
+            local clean = {}
+            for _, full in pairs(self.db.global.characters) do
+                local char = strmatch(full, "^(.*)%-[^%-]*$") or full
+                if char ~= "" then clean[strlower(char)] = char end
+            end
+            if name and name ~= "" then clean[strlower(name)] = name end
+            self.db.global.characters = clean
+            return
+        end
         local key = normalize(name)
         if key then
             self.db.global.characters[key] = name .. "-" .. currentRealm()
@@ -94,7 +128,7 @@ local function setupRecipients()
     -- name, returns its full "Name-Realm". Otherwise nil.
     function ns.ownCharacterElsewhere(name)
         name = strmatch(name or "", "^%s*(.-)%s*$")
-        if name == "" or name:find("-", 1, true) then return end
+        if noRealms or name == "" or name:find("-", 1, true) then return end
         local want, realm = strlower(name), strlower(currentRealm())
         local found
         for _, full in pairs(mod.db.global.characters) do
@@ -142,6 +176,21 @@ local function setupRecipients()
             results = autoCompleteResults(text, numResults, cursorPosition, allowFullMatch, include, exclude)
         end
         results = type(results) == "table" and results or {}
+        if noRealms then
+            -- plain names only, each once
+            local seen, plain = {}, {}
+            for _, r in ipairs(results) do
+                if r.name then
+                    r.name = stripRealm(r.name)
+                    local key = strlower(r.name)
+                    if not seen[key] then
+                        seen[key] = true
+                        plain[#plain + 1] = r
+                    end
+                end
+            end
+            results = plain
+        end
         local prefix = strlower(text or "")
         if prefix == "" then return results end
 

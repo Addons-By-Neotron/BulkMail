@@ -76,7 +76,9 @@ end
 function M.goldRule(postage)
     local rule = mod.db.char.goldRule
     if not rule or not rule.enabled or S.goldRuleOff then return end
-    if mod.db.profile.uiStyle ~= "modern" or mod.db.char.isSink then return end
+    -- Sink characters are not exempt: a bank or auction alt sending its
+    -- gold to the main is the usual case. Sink only stops item rules.
+    if mod.db.profile.uiStyle ~= "modern" then return end
     local dest = rule.dest
     if not dest or dest == '' or ns.isCurrentCharacter(dest) then return end
     -- a name in To: sends everything there; the rule only acts for its own recipient
