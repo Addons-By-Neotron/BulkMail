@@ -191,7 +191,7 @@ local function _createOrAttachRecipientBar(tooltip)
             -- a SetText fires after _updatingRecipient is already cleared, and
             -- writing the text back would wipe Blizzard's autocomplete
             -- highlight in the To: field.
-            if mod._updatingRecipient or not (userInput or self:HasFocus()) then return end
+            if mod._updatingRecipient or S.sendRun or not (userInput or self:HasFocus()) then return end
             if SendMailNameEditBox:GetText() == self:GetText() then return end
             mod._updatingRecipient = true
             SendMailNameEditBox:SetText(self:GetText())

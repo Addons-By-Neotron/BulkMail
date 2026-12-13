@@ -177,6 +177,14 @@ local function setUserExcluded(bag, slot, excluded)
     end
 end
 
+-- The queue can't be changed by hand while mail is being sent.
+local function queueBusy()
+    if S.sendRun then
+        mod:Print(L["The queue can't be changed while mail is being sent."])
+        return true
+    end
+end
+
 -- Add a container slot to BulkMail's send queue.
 sendCache = {}
 local function sendCacheAdd(bag, slot, squelch)
@@ -184,6 +192,7 @@ local function sendCacheAdd(bag, slot, squelch)
     if type(slot) ~= 'number' then
         bag, slot, squelch = bag:GetParent():GetID(), bag:GetID(), slot
     end
+    if queueBusy() then return false end
     local didAdd = false
     setUserExcluded(bag, slot, false)
     if GetContainerItemInfo(bag, slot) and not (sendCache[bag] and sendCache[bag][slot]) then
@@ -224,6 +233,7 @@ local function sendCacheRemove(bag, slot, isBulk)
 end
 
 local function bulkToggleBagItem(bag, slot, itemLink)
+    if queueBusy() then return end
     itemLink = itemLink or GetContainerItemLink(bag, slot)
 
     if not itemLink then return end
@@ -247,6 +257,7 @@ end
 
 -- Toggle a container slot's presence in BulkMail's send queue.
 local function sendCacheToggle(bag, slot)
+    if queueBusy() then return end
     bag, slot = slot and bag or bag:GetParent():GetID(), slot or bag:GetID()  -- convert to (bag, slot) if called as (frame)
     local result
     if sendCache and sendCache[bag] and sendCache[bag][slot] then
@@ -282,6 +293,7 @@ end
 
 -- Clear button: remove everything and keep autosend from re-adding it.
 local function sendCacheClearByUser()
+    if queueBusy() then return end
     for bag, slots in pairs(sendCache) do
         for slot in pairs(slots) do
             setUserExcluded(bag, slot, true)
@@ -325,26 +337,6 @@ local function sendCacheBuild(dest)
     mod:RefreshSendQueueGUI()
 end
 
--- Organize the send queue by recipient in order to reduce fragmentation of multi-item mails
-S.destSendCache = {}
-local function organizeSendCache()
-    S.destSendCache = deepDel(S.destSendCache)
-    local dest
-    for bag, slots in pairs(sendCache) do
-        for slot in pairs(slots) do
-            dest = S.sendDest ~= '' and S.sendDest or rulesCacheDest(GetContainerItemLink(bag, slot)) or self.db.char.defaultDestination
-            if dest then
-                S.destSendCache = S.destSendCache or new()
-                S.destSendCache[dest] = S.destSendCache[dest] or new()
-                tinsert(S.destSendCache[dest], new(bag, slot))
-            else
-                self:Print(L["No default destination set."])
-                self:Print(L["Enter a name in the To: field or set a default destination with |cff00ffaa/bulkmail defaultdest|r."])
-            end
-        end
-    end
-end
-
 -- Shared with the other files
 ns.sendCache = sendCache
 ns.shadeBagSlot = shadeBagSlot
@@ -358,4 +350,3 @@ ns.sendCacheToggle = sendCacheToggle
 ns.sendCacheCleanup = sendCacheCleanup
 ns.sendCacheClearByUser = sendCacheClearByUser
 ns.sendCacheBuild = sendCacheBuild
-ns.organizeSendCache = organizeSendCache

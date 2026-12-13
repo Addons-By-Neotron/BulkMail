@@ -58,7 +58,6 @@ local bulkToggleBagItem = ns.bulkToggleBagItem
 local sendCacheToggle = ns.sendCacheToggle
 local sendCacheCleanup = ns.sendCacheCleanup
 local sendCacheBuild = ns.sendCacheBuild
-local organizeSendCache = ns.organizeSendCache
 
 --[[----------------------------------------------------------------------------
 A little color never hurts
@@ -525,61 +524,6 @@ end
 
 BulkMail.PLAYER_ENTERING_WORLD = BulkMail.MAIL_CLOSED  -- MAIL_CLOSED doesn't get called if, for example, the player accepts a port with the mail window open
 
-local SLOT_CLEAR_DELAY = 0.1
-local SLOT_CLEAR_MAX_TRIES = 50  -- about 5 seconds
-
-function mod:MAIL_SEND_SUCCESS()
-    if self._sendingBulk then
-        self:RefreshSendQueueGUI()
-        -- The client can report success before the attachment slots are
-        -- emptied. Sending then would mail the stale items again, so wait
-        -- until every slot is clear before loading the next batch.
-        self._slotClearTries = 0
-        self:ScheduleSlotClearCheck()
-    end
-end
-
-function mod:ScheduleSlotClearCheck()
-    if self._slotClearTimer then
-        self:CancelTimer(self._slotClearTimer)
-    end
-    self._slotClearTimer = self:ScheduleTimer("ContinueBulkSend", SLOT_CLEAR_DELAY)
-end
-
-function mod:ContinueBulkSend()
-    self._slotClearTimer = nil
-    if not self._sendingBulk then return end
-    if firstSendMailItemSlot() then
-        self._slotClearTries = (self._slotClearTries or 0) + 1
-        if self._slotClearTries >= SLOT_CLEAR_MAX_TRIES then
-            self:Print(L["The mail attachment slots did not clear. Close and reopen the mailbox before retrying."])
-            self:StopBulkSend()
-            return
-        end
-        return self:ScheduleSlotClearCheck()
-    end
-    self:Send(self._sendCOD)
-end
-
-function mod:SECURE_TRANSFER_CANCEL()
-    if self._sendingBulk then
-        self:StopBulkSend()
-        SendMailNameEditBox:SetText('')
-        S.sendDest = ''
-        sendCacheCleanup()
-        self:Print(L["Send cancelled."])
-    end
-end
-
-function mod:MAIL_FAILED()
-    if self._sendingBulk then
-        self:StopBulkSend()
-        SendMailNameEditBox:SetText('')
-        S.sendDest = ''
-        sendCacheCleanup()
-    end
-end
-
 --[[----------------------------------------------------------------------------
 Hooks
 ------------------------------------------------------------------------------]]
@@ -615,7 +559,7 @@ end
 
 
 function mod:SendMailFrame_CanSend()
-    if sendCache and next(sendCache) or firstSendMailItemSlot() or SendMailSendMoneyButton:GetChecked() and MoneyInputFrame_GetCopper(SendMailMoney) > 0 then
+    if sendCache and next(sendCache) or next(S.goldQueue) or firstSendMailItemSlot() or SendMailSendMoneyButton:GetChecked() and MoneyInputFrame_GetCopper(SendMailMoney) > 0 then
         SendMailMailButton:Enable()
         SendMailCODButton:Enable()
     end
@@ -647,6 +591,12 @@ function mod:SetItemRef(link, ...)
 end
 
 function mod:SendMailMailButton_OnClick(frame, a1)
+    if S.sendRun then
+        -- Already sending. A click while no mail is on its way (a question is
+        -- still up, say) ends that run so the button can't get stuck.
+        self:CancelSend()
+        return
+    end
     S.cacheLock = true
     -- Commit recipient bar if it has uncommitted text
     if mod._recipientBar and mod._recipientBar.editBox then
@@ -658,20 +608,10 @@ function mod:SendMailMailButton_OnClick(frame, a1)
         end
     end
     S.sendDest = SendMailNameEditBox:GetText()
-    self._sendCOD = SendMailCODButton:GetChecked() and MoneyInputFrame_GetCopper(SendMailMoney)
     -- frame is SendMailMailButton only when the Blizzard Send button was clicked
     local bulk = frame ~= SendMailMailButton or self.db.profile.blizzardSendsQueue
-    if bulk and (firstSendMailItemSlot() or sendCache and next(sendCache)) then
-        -- Keep a subject the player typed; otherwise each batch gets a
-        -- subject named after its own items.
-        local subject = SendMailSubjectEditBox:GetText()
-        if subject == '' or subject == SendMailFrame.previousItem then
-            subject = nil
-        end
-        self._bulkSubject = subject
-        organizeSendCache()
-        self._sendingBulk = true
-        self:Send(self._sendCOD)
+    if bulk and (firstSendMailItemSlot() or sendCache and next(sendCache) or next(S.goldQueue)) then
+        self:SendQueue()
     else
         if SendMailSendMoneyButton:GetChecked() and MoneyInputFrame_GetCopper(SendMailMoney) and SendMailSubjectEditBox:GetText() == '' and (not sendCache or not next(sendCache)) then
             SendMailSubjectEditBox:SetText(abacus:FormatMoneyFull(MoneyInputFrame_GetCopper(SendMailMoney)))
@@ -722,8 +662,12 @@ end
 -- autocomplete run untouched.
 function mod:SendMailNameEditBox_OnTextChanged(frame, a1)
     local text = SendMailNameEditBox:GetText()
+    -- A send puts each mail's recipient in the box and the player's own text
+    -- back afterwards. That is no change of destination, and rebuilding for
+    -- it would drop items the player queued by hand.
+    local changed = text ~= S.sendDest
     S.sendDest = S.cacheLock and S.sendDest or text
-    sendCacheBuild(text)
+    if changed or a1 then sendCacheBuild(text) end
     -- Sync recipient bar if it wasn't the source of the change
     local bar = mod._recipientBar
     if not mod._updatingRecipient and bar and bar.editBox and bar.editBox:GetText() ~= text then
