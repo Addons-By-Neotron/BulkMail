@@ -86,6 +86,27 @@ local function setupRecipients()
         return isOwnCharacter(dest)
     end
 
+    -- For the queue window: is this one of ours, or a known destination?
+    ns.isTrustedRecipient = isTrusted
+
+    -- A name without a realm that the mail server did not find here: if
+    -- exactly one of the player's own characters on another realm has that
+    -- name, returns its full "Name-Realm". Otherwise nil.
+    function ns.ownCharacterElsewhere(name)
+        name = strmatch(name or "", "^%s*(.-)%s*$")
+        if name == "" or name:find("-", 1, true) then return end
+        local want, realm = strlower(name), strlower(currentRealm())
+        local found
+        for _, full in pairs(mod.db.global.characters) do
+            local char, r = strmatch(full, "^(.-)%-(.+)$")
+            if char and strlower(char) == want and strlower(r) ~= realm then
+                if found then return end  -- more than one: don't guess
+                found = full
+            end
+        end
+        return found
+    end
+
     local function notifyOptions()
         local registry = LibStub("AceConfigRegistry-3.0", true)
         if registry then registry:NotifyChange(L["Bulk Mail"] .. VERSION) end

@@ -269,6 +269,19 @@ local function sendCacheToggle(bag, slot)
     return result
 end
 
+-- Remove a list of { bag = , slot = } from the queue on the player's request,
+-- and keep AutoSend from adding them again this visit.
+local function sendCacheRemoveByUser(list)
+    if queueBusy() then return end
+    for _, e in ipairs(list) do
+        setUserExcluded(e.bag, e.slot, true)
+        sendCacheRemove(e.bag, e.slot, true)
+    end
+    mod:RefreshSendQueueGUI()
+    updateSendCost()
+    SendMailFrame_CanSend()
+end
+
 -- Removes all entries in BulkMail's send queue.
 -- If passed with the argument 'true', will only remove the entries created by
 -- BulkMail (used for refreshing the list as the destination changes without
@@ -349,4 +362,5 @@ ns.bulkToggleBagItem = bulkToggleBagItem
 ns.sendCacheToggle = sendCacheToggle
 ns.sendCacheCleanup = sendCacheCleanup
 ns.sendCacheClearByUser = sendCacheClearByUser
+ns.sendCacheRemoveByUser = sendCacheRemoveByUser
 ns.sendCacheBuild = sendCacheBuild

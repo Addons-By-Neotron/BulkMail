@@ -25,6 +25,7 @@ local files = {
    "Recipients.lua",
    "UI/RulesEditor.lua",
    "UI/Legacy.lua",
+   "UI/Modern.lua",
 }
 
 --[[

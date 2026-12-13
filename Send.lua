@@ -63,6 +63,29 @@ local suffix = SUFFIX_CHAR  -- for ensuring subject uniqueness to help BMI's "se
 local Send = {}
 ns.send = Send
 
+-- What the send engine did, newest last. Kept for the session; the modern
+-- window shows it.
+local LOG_MAX = 200
+local log = {}
+Send.log = log
+local function logAdd(kind, text)
+    local entry = { kind = kind, text = text, time = date("%H:%M:%S") }
+    log[#log + 1] = entry
+    if #log > LOG_MAX then table.remove(log, 1) end
+    return entry
+end
+
+-- Own characters on other realms, learned from a refused mail: bare name
+-- (lower case) -> "Name-Realm". Used directly for the rest of the session.
+local resolved = {}
+
+-- A failure logged without the game's reason: { entry, dest, time }
+local lateReason
+
+local function mailTo(job)
+    return job.mailTo or resolved[job.dest:lower()] or job.dest
+end
+
 local function byRecipientThenItem(a, b)
     if a.name ~= b.name then return a.name < b.name end
     if a.bag ~= b.bag then return a.bag < b.bag end
@@ -173,6 +196,12 @@ local function finishRun()
     local run = S.sendRun
     if not run then return end
     local completed = run.index >= #run.jobs
+    if run.started then
+        if run.cancelled and not completed then logAdd("warn", L["Cancelled."]) end
+        local failed = run.failed or 0
+        logAdd(failed > 0 and "warn" or "info", fmt(L["Done: %d sent, %d not sent."], run.sent or 0, failed))
+        Send.lastFailed = failed
+    end
     mod:StopBulkSend()
     purgeEmpty()
     if not completed then
@@ -195,6 +224,71 @@ local function finishRun()
 end
 
 local runNext
+local runFailed
+
+-- A sent mail is answered by MAIL_SEND_SUCCESS or MAIL_FAILED. When neither
+-- comes (and Blizzard is not asking the player to confirm), stop instead of
+-- showing "Sending" forever.
+local ANSWER_TIMEOUT = 15
+
+local function stopWatchdog()
+    if mod._sendWatchdog then
+        mod:CancelTimer(mod._sendWatchdog)
+        mod._sendWatchdog = nil
+    end
+end
+
+local function startWatchdog()
+    stopWatchdog()
+    mod._sendWatchdog = mod:ScheduleTimer("SendAnswerTimeout", ANSWER_TIMEOUT)
+end
+
+function mod:SendAnswerTimeout()
+    self._sendWatchdog = nil
+    local run = S.sendRun
+    if not run or not run.inFlight or run.confirming then return end
+    local dest = run.inFlight.dest
+    if runFailed() then
+        local text = fmt(L["No answer from the mail server for the mail to %s. Sending stopped; the rest stays queued."], dest)
+        logAdd("fail", text)
+        self:Print(text)
+    end
+end
+
+-- Blizzard asks before money (or items) go to a character it does not know.
+-- Its Cancel button raises no event, so watch the dialog itself: hidden
+-- without the mail having been confirmed means the player said no.
+local confirmHooked
+local function hookConfirmDialog()
+    if confirmHooked or not SecureTransferDialog then return end
+    confirmHooked = true
+    if C_SecureTransfer and C_SecureTransfer.SendMail then
+        hooksecurefunc(C_SecureTransfer, "SendMail", function()
+            local run = S.sendRun
+            if run and run.confirming then run.confirmAccepted = true end
+        end)
+    end
+    SecureTransferDialog:HookScript("OnHide", function()
+        local run = S.sendRun
+        if not run or not run.inFlight or not run.confirming then return end
+        run.confirming = nil
+        if run.confirmAccepted then
+            startWatchdog()
+        else
+            mod:SECURE_TRANSFER_CANCEL()
+        end
+    end)
+end
+
+function mod:SECURE_TRANSFER_CONFIRM_SEND_MAIL()
+    local run = S.sendRun
+    if not run or not run.inFlight then return end
+    hookConfirmDialog()
+    if confirmHooked then
+        run.confirming, run.confirmAccepted = true, nil
+        stopWatchdog()
+    end
+end
 
 -- Attach the job's stacks. A slot is skipped when it no longer holds the item
 -- it was planned with, or when the item is locked.
@@ -238,6 +332,15 @@ function runNext()
         return finishRun()
     end
     local job = run.jobs[run.index + 1]
+    if job.skip then
+        -- an earlier mail to this recipient was not sent
+        run.index = run.index + 1
+        return runNext()
+    end
+    if not run.started then
+        run.started = true
+        logAdd("info", fmt(L["Sending %d mails to %d characters."], #run.jobs, #run.dests))
+    end
     if job.attached then
         -- what the player put in the mail themselves goes out as it is
         if not firstSendMailItemSlot() then
@@ -267,10 +370,14 @@ function runNext()
         end
         run.goldInFrame = job.gold ~= nil
     end
-    SendMailNameEditBox:SetText(job.dest)
+    SendMailNameEditBox:SetText(mailTo(job))
     if #suffix > 10 then suffix = SUFFIX_CHAR else suffix = suffix .. SUFFIX_CHAR end
     run.inFlight = job
+    run.confirming, run.confirmAccepted = nil, nil
+    run.lastError = nil  -- the game's red error text for this mail
+    lateReason = nil
     mod:RefreshSendQueueGUI()
+    startWatchdog()
     return clickSend()
 end
 
@@ -298,7 +405,7 @@ function Send.start(entries, gold, opts)
     if S.sendRun then return false end
     opts = opts or {}
     entries = entries or model.entries()
-    if gold == nil then gold = S.goldQueue end
+    if gold == nil then gold = model.effectiveGold(entries) end
     local jobs, noRecipient = Send.plan(entries, gold or nil, opts.cod)
 
     local attachedSlot = firstSendMailItemSlot()
@@ -357,7 +464,10 @@ function Send.cancel()
     local run = S.sendRun
     if not run then return end
     run.cancelled = true
-    if not run.inFlight and not mod._slotClearTimer then
+    if run.inFlight and run.confirming and SecureTransferDialog then
+        -- Blizzard's question is still up: closing it cancels that mail
+        SecureTransferDialog:Hide()
+    elseif not run.inFlight and not mod._slotClearTimer then
         finishRun()
     end
 end
@@ -384,7 +494,7 @@ function mod:SendRecipient(dest)
     for _, e in ipairs(model.entries()) do
         if e.dest and e.dest:lower() == key then entries[#entries + 1] = e end
     end
-    for name, copper in pairs(S.goldQueue) do
+    for name, copper in pairs(model.effectiveGold()) do
         if name:lower() == key then gold[name] = copper end
     end
     local opts = Send.frameOptions()
@@ -402,6 +512,7 @@ function mod:StopBulkSend()
         self:CancelTimer(self._slotClearTimer)
         self._slotClearTimer = nil
     end
+    stopWatchdog()
     S.sendRun = nil
     S.cacheLock = false
     self._sendingBulk = false
@@ -415,12 +526,28 @@ function mod:MAIL_SEND_SUCCESS()
     if not run or not run.inFlight then return end
     local job = run.inFlight
     run.inFlight = nil
+    stopWatchdog()
     run.index = run.index + 1
+    run.sent = (run.sent or 0) + 1
+    do
+        local what = {}
+        local stacks = job.sent and #job.sent or 0
+        if job.attached then what[#what + 1] = L["your own attachments"] end
+        if stacks > 0 then what[#what + 1] = fmt(stacks == 1 and L["%d stack"] or L["%d stacks"], stacks) end
+        if job.gold then what[#what + 1] = abacus:FormatMoneyFull(job.gold, true) end
+        logAdd("ok", fmt(L["Sent to %s: %s"], mailTo(job), table.concat(what, ", ")))
+    end
+    if job.mailTo then resolved[job.dest:lower()] = job.mailTo end
     for _, e in ipairs(job.sent or {}) do
         sendCacheRemove(e.bag, e.slot, true)
     end
     if job.queuedGold then
         model.setGold(job.dest, nil)
+        -- the gold rule has done its work for this visit
+        local rule = self.db.char.goldRule
+        if rule and rule.dest and rule.dest:lower() == job.dest:lower() then
+            model.skipGoldRule(true)
+        end
     end
     self:RefreshSendQueueGUI()
     -- The client can report success before the attachment slots are
@@ -453,9 +580,62 @@ function mod:ContinueBulkSend()
     return runNext()
 end
 
--- A mail of the run was refused or its gold confirmation was cancelled: stop,
--- take the mail's items back out, and keep the rest of the queue.
-local function runFailed()
+-- The mail that is on its way was refused, or the player declined Blizzard's
+-- confirmation. Its items go back to the bags and stay queued, the other
+-- mails for that recipient are skipped, and the run goes on with the next
+-- recipient. A refused bare name that is one of the player's own characters
+-- on another realm is tried once more as Name-Realm.
+local function mailNotSent(why, declined)
+    local run = S.sendRun
+    local job = run and run.inFlight
+    if not job then return false end
+    local known = why ~= nil
+    why = why or L["refused by the mail server"]
+    if job.attached then
+        -- the player's own mail: leave it in the frame for them to fix
+        logAdd("fail", fmt(L["Not sent to %s: %s"], mailTo(job), why))
+        mod:Print(fmt(L["The mail to %s was not sent (%s). Sending stopped."], mailTo(job), why))
+        run.failed = (run.failed or 0) + 1
+        run.inFlight = nil
+        finishRun()
+        return true
+    end
+    run.inFlight = nil
+    stopWatchdog()
+    returnAttachments()
+    MoneyInputFrame_SetCopper(SendMailMoney, 0)
+    run.goldInFrame = nil
+    if run.wroteSubject then SendMailSubjectEditBox:SetText(run.subject or '') end
+
+    local elsewhere = not declined and not job.mailTo and not resolved[job.dest:lower()]
+        and ns.ownCharacterElsewhere and ns.ownCharacterElsewhere(job.dest)
+    if elsewhere then
+        logAdd("warn", fmt(L["%s was not found on this realm. Trying your character %s."], job.dest, elsewhere))
+        job.mailTo = elsewhere
+        for i = run.index + 2, #run.jobs do
+            local other = run.jobs[i]
+            if other.dest:lower() == job.dest:lower() then other.mailTo = elsewhere end
+        end
+    else
+        local entry = logAdd("fail", fmt(L["Not sent to %s: %s"], mailTo(job), why))
+        if not known then lateReason = { entry = entry, dest = mailTo(job), time = GetTime() } end
+        mod:Print(fmt(L["The mail to %s was not sent (%s). It stays queued; sending goes on with the next recipient."], mailTo(job), why))
+        run.failed = (run.failed or 0) + 1
+        local key = job.dest:lower()
+        resolved[key] = nil  -- whatever we learned about this name no longer holds
+        for i = run.index + 1, #run.jobs do
+            local other = run.jobs[i]
+            if other.dest:lower() == key then other.skip = true end
+        end
+    end
+    -- returned items have to leave the attachment slots before the next mail
+    mod._slotClearTries = 0
+    mod:ScheduleSlotClearCheck()
+    return true
+end
+
+-- Stop the whole run: take the mail's items back out, keep the queue.
+function runFailed()
     local run = S.sendRun
     if not run or not run.inFlight then return false end
     local job = run.inFlight
@@ -466,14 +646,30 @@ local function runFailed()
 end
 
 function mod:SECURE_TRANSFER_CANCEL()
-    if runFailed() then
-        self:Print(L["Send cancelled."])
-    end
+    mailNotSent(L["you declined the confirmation"], true)
 end
 
 function mod:MAIL_FAILED()
-    runFailed()
+    local run = S.sendRun
+    mailNotSent(run and run.lastError)
 end
+
+-- The game's red text says why a mail was refused. It can arrive before or
+-- just after MAIL_FAILED, so a failure without a reason is completed here.
+function mod:UI_ERROR_MESSAGE(_, a, b)
+    local message = type(b) == "string" and b or type(a) == "string" and a
+    if not message or message == "" then return end
+    local run = S.sendRun
+    if run and run.inFlight then
+        run.lastError = message
+    elseif lateReason and GetTime() - lateReason.time < 1 then
+        lateReason.entry.text = fmt(L["Not sent to %s: %s"], lateReason.dest, message)
+        self:Print(fmt(L["Mail to %s: %s"], lateReason.dest, message))
+        lateReason = nil
+        self:RefreshSendQueueGUI()
+    end
+end
+mod.UI_INFO_MESSAGE = mod.UI_ERROR_MESSAGE
 
 -- Send the container slot's item immediately to its autosend destination
 -- (or the default destination if no destination specified).

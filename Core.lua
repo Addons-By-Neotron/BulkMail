@@ -154,6 +154,7 @@ function mod:OnInitialize()
             sizeMode = "free",
             freePosition = false,
             savedPos = nil,
+            uiStyle = "legacy",    -- send queue window: "legacy" (LibQTip) or "modern"
         },
     }, "Default")
     self.db.char.minItemLevel= self.db.char.minItemLevel or 1
@@ -326,6 +327,18 @@ function mod:OnInitialize()
                 width = 1.5,
                 order = 4400,
             },
+            uiStyle = {
+                name = L["Send Queue Window"],
+                type = 'select',
+                desc = L["Classic is the compact list. Modern groups the queue by recipient, shows why each item is queued and can queue gold."],
+                values = {
+                    legacy = L["Classic"],
+                    modern = L["Modern"],
+                },
+                get = function() return self.db.profile.uiStyle end,
+                set = function(_, v) mod:SwitchSendUI(v) end,
+                order = 2400,
+            },
             sizeMode = {
                 name = L["Window Size"],
                 type = 'select',
@@ -337,7 +350,7 @@ function mod:OnInitialize()
                 },
                 get = function() return self.db.profile.sizeMode end,
                 set = function(_, v) self.db.profile.sizeMode = v mod:RefreshSendQueueGUI() end,
-                disabled = function() return self.db.profile.freePosition end,
+                disabled = function() return self.db.profile.freePosition or self.db.profile.uiStyle == "modern" end,
                 order = 2500,
             },
             freePosition = {
@@ -349,6 +362,7 @@ function mod:OnInitialize()
                     self.db.profile.freePosition = v
                     if not v then
                         self.db.profile.savedPos = nil
+                        self.db.profile.modernPos = nil
                     end
                     mod:RefreshSendQueueGUI()
                 end,
@@ -457,6 +471,9 @@ function mod:MAIL_SHOW()
         self:RawHookScript(SendMailNameEditBox, 'OnTabPressed', 'SendMailNameEditBox_OnTabPressed')
         self:RegisterEvent('MAIL_SEND_SUCCESS')
         self:RegisterEvent('SECURE_TRANSFER_CANCEL')
+        self:RegisterEvent('SECURE_TRANSFER_CONFIRM_SEND_MAIL')
+        self:RegisterEvent('UI_ERROR_MESSAGE')
+        self:RegisterEvent('UI_INFO_MESSAGE')
         self:RegisterEvent('MAIL_FAILED')
 
         SendMailMailButton:Enable()
@@ -559,7 +576,7 @@ end
 
 
 function mod:SendMailFrame_CanSend()
-    if sendCache and next(sendCache) or next(S.goldQueue) or firstSendMailItemSlot() or SendMailSendMoneyButton:GetChecked() and MoneyInputFrame_GetCopper(SendMailMoney) > 0 then
+    if sendCache and next(sendCache) or ns.model.hasGold() or firstSendMailItemSlot() or SendMailSendMoneyButton:GetChecked() and MoneyInputFrame_GetCopper(SendMailMoney) > 0 then
         SendMailMailButton:Enable()
         SendMailCODButton:Enable()
     end
@@ -590,6 +607,17 @@ function mod:SetItemRef(link, ...)
     end
 end
 
+-- The To: box of the queue window that is showing: the modern window's, or
+-- the bar under the classic queue.
+-- nil when neither shows: a hidden box can hold an old name, and committing
+-- that would send the queue to the wrong character.
+function ns.recipientBox()
+    local box = ns.modernToBox
+    if box and box:IsVisible() then return box end
+    local bar = mod._recipientBar
+    if bar and bar.editBox and bar:IsVisible() then return bar.editBox end
+end
+
 function mod:SendMailMailButton_OnClick(frame, a1)
     if S.sendRun then
         -- Already sending. A click while no mail is on its way (a question is
@@ -599,8 +627,9 @@ function mod:SendMailMailButton_OnClick(frame, a1)
     end
     S.cacheLock = true
     -- Commit recipient bar if it has uncommitted text
-    if mod._recipientBar and mod._recipientBar.editBox then
-        local barText = mod._recipientBar.editBox:GetText()
+    local toBox = ns.recipientBox()
+    if toBox then
+        local barText = toBox:GetText()
         if barText and barText ~= "" then
             mod._updatingRecipient = true
             SendMailNameEditBox:SetText(barText)
@@ -610,7 +639,7 @@ function mod:SendMailMailButton_OnClick(frame, a1)
     S.sendDest = SendMailNameEditBox:GetText()
     -- frame is SendMailMailButton only when the Blizzard Send button was clicked
     local bulk = frame ~= SendMailMailButton or self.db.profile.blizzardSendsQueue
-    if bulk and (firstSendMailItemSlot() or sendCache and next(sendCache) or next(S.goldQueue)) then
+    if bulk and (firstSendMailItemSlot() or sendCache and next(sendCache) or ns.model.hasGold()) then
         self:SendQueue()
     else
         if SendMailSendMoneyButton:GetChecked() and MoneyInputFrame_GetCopper(SendMailMoney) and SendMailSubjectEditBox:GetText() == '' and (not sendCache or not next(sendCache)) then
@@ -669,10 +698,12 @@ function mod:SendMailNameEditBox_OnTextChanged(frame, a1)
     S.sendDest = S.cacheLock and S.sendDest or text
     if changed or a1 then sendCacheBuild(text) end
     -- Sync recipient bar if it wasn't the source of the change
-    local bar = mod._recipientBar
-    if not mod._updatingRecipient and bar and bar.editBox and bar.editBox:GetText() ~= text then
+    -- During a send the name box shows each mail's recipient; the bar keeps
+    -- the player's own text.
+    local box = ns.recipientBox()
+    if not mod._updatingRecipient and not S.sendRun and box and box:GetText() ~= text then
         mod._updatingRecipient = true
-        bar.editBox:SetText(text)
+        box:SetText(text)
         mod._updatingRecipient = nil
     end
 end

@@ -100,6 +100,9 @@ local function onDropClick()
     mod:RefreshSendQueueGUI()
 end
 
+-- The modern window uses the same item click and drop handling.
+ns.legacyUI = { onItemSelect = onSendQueueItemSelect, onDropClick = onDropClick }
+
 local function onSendClick()
     if sendCache then mod:SendMailMailButton_OnClick() end
 end
@@ -368,6 +371,7 @@ function mod:ShowSendQueueGUI()
     tooltip:AddLine(" ")
 
     _addIndentedCell(tooltip, color(L["Close"], "ffd200"), 5, BulkMail.HideSendQueueGUI, BulkMail)
+    _addIndentedCell(tooltip, color(L["Try the new window"], "00d2ff"), 5, function() mod:SwitchSendUI("modern") end)
     y = tooltip:AddLine(" ")
     y = tooltip:AddLine(L["Alt-Right Click item to add/remove."])
     y = tooltip:AddLine(L["Alt-Left Click item to bulk add/remove."])

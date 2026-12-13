@@ -14,8 +14,10 @@ local ATTACHMENTS_MAX_SEND = ATTACHMENTS_MAX_SEND
 local ceil = math.ceil
 local max = math.max
 local pairs = pairs
+local next = next
 local ipairs = ipairs
 local sort = table.sort
+local GetMoney = GetMoney
 local strmatch = string.match
 local tostring = tostring
 
@@ -56,6 +58,63 @@ end
 
 function M.clearGold()
     for dest in pairs(S.goldQueue) do S.goldQueue[dest] = nil end
+    S.goldRuleOff = nil
+end
+
+-- Gold rule, per character: keep at most `keep` copper and send the rest to
+-- `dest`. db.char.goldRule = { enabled, keep, dest }. Only used by the modern
+-- window, where the gold it queues can be seen and removed.
+local GOLD_RULE_MIN = 10000  -- don't mail less than 1 gold
+
+-- Turn the rule off for this mailbox visit (the player removed its row).
+function M.skipGoldRule(skip)
+    S.goldRuleOff = skip and true or nil
+end
+
+-- Returns the rule's recipient and amount, or nil when the rule doesn't apply
+-- right now. postage is what the queued items will cost to send.
+function M.goldRule(postage)
+    local rule = mod.db.char.goldRule
+    if not rule or not rule.enabled or S.goldRuleOff then return end
+    if mod.db.profile.uiStyle ~= "modern" or mod.db.char.isSink then return end
+    local dest = rule.dest
+    if not dest or dest == '' or ns.isCurrentCharacter(dest) then return end
+    -- a name in To: sends everything there; the rule only acts for its own recipient
+    local to = S.sendDest
+    if to and to ~= '' and to:lower() ~= dest:lower() then return end
+    local excess = GetMoney() - (rule.keep or 0) - (postage or 0) - POSTAGE
+    if excess < GOLD_RULE_MIN then return end
+    return dest, excess
+end
+
+-- Cheap test for "is there any gold to send", for code that runs per queue change.
+function M.hasGold()
+    return next(S.goldQueue) ~= nil or M.goldRule(0) ~= nil
+end
+
+-- The gold that will be sent: what the player queued by hand, plus the gold
+-- rule's amount unless the player already queued gold for that recipient.
+-- Returns { [recipient] = copper } and the recipient whose amount comes from
+-- the rule (nil when the rule adds nothing). The table is a copy.
+function M.effectiveGold(entries)
+    local gold, hasManual = {}, {}
+    for dest, copper in pairs(S.goldQueue) do
+        gold[dest] = copper
+        hasManual[dest:lower()] = true
+    end
+    local rule = mod.db.char.goldRule
+    if rule and rule.enabled and rule.dest and not hasManual[rule.dest:lower()] then
+        local stacks = 0
+        for _, e in ipairs(entries or M.entries()) do
+            if e.dest then stacks = stacks + 1 end
+        end
+        local dest, copper = M.goldRule(stacks * POSTAGE)
+        if dest then
+            gold[dest] = copper
+            return gold, dest
+        end
+    end
+    return gold
 end
 
 --[[----------------------------------------------------------------------------
@@ -195,7 +254,8 @@ end
 --                          that only gets gold. Groups carry mails and postage.
 --   "item":                one group per item.
 --   "none":                a single group with every row.
--- Group: { key, name, dest, noRecipient, entries, rows, stacks, mails, postage, gold }
+-- Group: { key, name, dest, noRecipient, entries, rows, stacks, mails, postage,
+--          gold, goldFromRule }
 -- The group without a recipient is last; its mails and postage are 0.
 function M.groups(view, entries)
     entries = entries or M.entries()
@@ -240,10 +300,12 @@ function M.groups(view, entries)
         end
         group.entries[#group.entries + 1] = e
     end
-    for dest, copper in pairs(S.goldQueue) do
+    local gold, ruleDest = M.effectiveGold(entries)
+    for dest, copper in pairs(gold) do
         local group = groupFor("d:" .. dest:lower(), dest)
         group.dest = dest
         group.gold = group.gold + copper
+        group.goldFromRule = dest == ruleDest
     end
     for _, group in ipairs(groups) do
         finishGroup(group)
