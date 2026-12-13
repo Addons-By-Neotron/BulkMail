@@ -1,11 +1,47 @@
-# Addon Description
-Bulk mail sending made really easy. Bulk Mail also offers the unique ability to automatically send emails based on rules you configure. This is very useful and powerful if you have bank alts that for specific resources. With a few clicks you can now send all collected items to the right alt simply by opening the send mail page.
+# Bulk Mail
 
-Bulk Mail is originally written by hyperactiveChipmunk. NeoTron just took over the addon with his blessing and will work on moving to Ace3 and adding support for LibDataBroker.
-#Bulk Mail v4.0 Beta
-BulkMail v4.0 beta is now available for download. The beta is a complete move to Ace 3, LibQTip, LibDropdown and other modern version of the libraries used. Please report any issues with this version so I can fix it. Right now the Ace2 configuration will be kept around in case you decide to downgrade. Note however that Ace3 configuration will not be downgraded to the Ace2 configuration.
-#Version History Explained
+Bulk mail sending made really easy.
 
-    BulkMail 2 (version 2.x) was the version during Burning Crusade. BulkMail 2 (version 3.x) was the version during Wrath of the Lich King. BulkMail 2 (version 4.x) is the new Ace3 based version. BulkMail 2 v7.x is updated for Legion. 
+Bulk Mail builds a send queue from your bags and mails it for you, as many mails as it takes. Its AutoSend rules decide which items go to which character, so sending everything you gathered to the right bank alts is one click: open the mailbox, check the queue, press Send.
 
-Since it's rather confusing to have BulkMail 2 v3.0, BulkMail 3 v4.0 or similar, I simplified it to just BulkMail with a version. Typically the major version matches the current expansion (1 = vanilla, 2 = BC, 3 = WotLK, 4 = Cataclysm) although there's no guarantee for this. 
+It works on Retail and the Classic flavors, and pairs with [Bulk Mail Inbox](https://github.com/Addons-By-Neotron/BulkMail2Inbox) for receiving.
+
+## Key features
+
+* **AutoSend rules.** Send items to a character by item, by type (for example Trade Goods > Cloth), or by equipment set. Items matching a rule are queued automatically when you open the Send Mail tab.
+* **Several recipients in one go.** The queue is split by recipient and into as many mails as needed, 12 items per mail.
+* **Exclusions.** Exclude items per destination, or globally so they are never auto-sent. Minimum quality settings keep junk and low-level gear out.
+* **Default destination.** Queue items by hand and they go to your default destination, or to whoever is in the To: field.
+* **Quick queueing from bags.** Alt-right-click an item to add or remove it, Alt-left-click to add or remove every stack of that item. Or drop items on the queue.
+* **Rules editor.** One window for destinations, include and exclude rules, with search, item types, bags and equipment sets as sources.
+* **Rules shared across factions** (Retail): one set of rules for your Alliance and Horde characters on a realm.
+* **Safety.** Asks before sending to a character that is neither yours nor an AutoSend destination. Name suggestions can be limited to your own characters.
+* **Sink characters.** Turn automatic queueing off on the characters that receive everything.
+
+## Modern send queue window
+
+Opt-in, switch with the Modern / Classic button or in the options.
+
+* **Grouped by recipient**, with stacks, mails and postage for each, and a Send button per recipient. Also by item, or as a flat list.
+* **Why each item is queued**: the matching rule, the default destination, or the To: field.
+* **Identical stacks combined** into one row; expand to see each one.
+* **Items without a recipient** are shown in their own group instead of failing at send time.
+* **Send gold.** Queue an amount for a character, or keep an amount and send the rest. Tick Always to make it a rule: every mailbox visit queues everything above the amount you keep.
+* **Progress and Cancel** while sending.
+* **Send log.** What was sent, to whom, and why a mail was refused. A refused mail no longer stops the run: its items stay queued and the other recipients still get their mail.
+
+The classic queue, a compact list next to the mail frame, remains the default.
+
+## Options
+
+Open with `/bm` or `/bulkmail`.
+
+* AutoSend rules editor and default destination.
+* Send queue window style, scale, font, size and free positioning.
+* Attach multiple items per mail, or one item per mail.
+* Minimum item quality for automatic sending.
+* Confirmation before mailing other players.
+
+## Credits
+
+Originally written by hyperactiveChipmunk. Maintained by NeoTron.
