@@ -20,7 +20,7 @@ It works on Retail and the Classic flavors, and pairs with [Bulk Mail Inbox](htt
 
 ## Modern send queue window
 
-Opt-in, switch with the Modern / Classic button or in the options.
+The default for new installs. If you used Bulk Mail before, you keep the classic queue until you switch with the Modern / Classic button or in the options.
 
 * **Grouped by recipient**, with stacks, mails and postage for each, and a Send button per recipient. Also by item, or as a flat list.
 * **Why each item is queued**: the matching rule, the default destination, or the To: field.
@@ -30,7 +30,7 @@ Opt-in, switch with the Modern / Classic button or in the options.
 * **Progress and Cancel** while sending.
 * **Send log.** What was sent, to whom, and why a mail was refused. A refused mail no longer stops the run: its items stay queued and the other recipients still get their mail.
 
-The classic queue, a compact list next to the mail frame, remains the default.
+The classic queue is a compact list next to the mail frame.
 
 ## Options
 

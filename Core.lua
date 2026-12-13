@@ -111,6 +111,12 @@ function mod:OnInitialize()
     _convertAce2ToAce3Realm = nil
     _convertBulkMail2DB = nil
 
+    -- New installs start with the modern window. Anyone who already has saved
+    -- settings keeps the classic default, so an update never swaps their window.
+    -- The flag is saved so the default stays modern for that install.
+    local saved = BulkMail3DB
+    local modernDefault = saved == nil or (saved.global and saved.global.modernDefault) or false
+
     self.db = DB:New("BulkMail3DB", {
         factionrealm = {
             autoSendRules = {
@@ -154,9 +160,13 @@ function mod:OnInitialize()
             sizeMode = "free",
             freePosition = false,
             savedPos = nil,
-            uiStyle = "legacy",    -- send queue window: "legacy" (LibQTip) or "modern"
+            uiStyle = modernDefault and "modern" or "legacy",    -- send queue window: "legacy" (LibQTip) or "modern"
         },
     }, "Default")
+    if modernDefault then
+        self.db.global.modernDefault = true
+        self.db.global.modernTipSeen = true   -- nothing to advertise
+    end
     self.db.char.minItemLevel= self.db.char.minItemLevel or 1
     self.db.char.minItemLevelMisc = self.db.char.minItemLevelMisc or 1
     S.destCache = new()  -- destinations for which we have rules (or are going to add rules)
