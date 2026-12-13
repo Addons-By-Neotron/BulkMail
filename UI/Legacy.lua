@@ -245,6 +245,71 @@ local function _createOrAttachRecipientBar(tooltip)
     bar:Show()
 end
 
+-- One-time callout next to the classic queue advertising the modern window.
+-- Gone for good once the player answers it or switches by any other way.
+local modernTip
+
+local function _dismissModernTip()
+    mod.db.global.modernTipSeen = true
+    if modernTip then modernTip:Hide() end
+end
+
+local function _showModernTip(queue)
+    if mod.db.global.modernTipSeen then return end
+    if not modernTip then
+        local template = (TooltipBackdropTemplateMixin and "TooltipBackdropTemplate") or (BackdropTemplateMixin and "BackdropTemplate")
+        local f = CreateFrame("Frame", nil, UIParent, template)
+        f:SetSize(250, 96)
+        f:SetClampedToScreen(true)
+        f:EnableMouse(true)
+        if f.SetBackdrop and not TooltipBackdropTemplateMixin then
+            f:SetBackdrop(GameTooltip:GetBackdrop())
+            f:SetBackdropColor(GameTooltip:GetBackdropColor())
+        end
+        if f.NineSlice then
+            f.NineSlice:SetBorderColor(1, 0.82, 0)
+        elseif f.SetBackdropBorderColor then
+            f:SetBackdropBorderColor(1, 0.82, 0)
+        end
+
+        local title = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        title:SetPoint("TOPLEFT", 10, -10)
+        title:SetPoint("TOPRIGHT", -10, -10)
+        title:SetJustifyH("LEFT")
+        title:SetText(L["New: Modern send queue window"])
+
+        local text = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        text:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+        text:SetPoint("TOPRIGHT", title, "BOTTOMRIGHT", 0, -4)
+        text:SetJustifyH("LEFT")
+        text:SetText(L["Queue grouped by recipient, send one recipient at a time, queue gold, and a log of what was sent. The Classic button in it switches back."])
+
+        local try = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        try:SetSize(90, 20)
+        try:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -2, 8)
+        try:SetText(L["Try it"])
+        try:SetScript("OnClick", function()
+            _dismissModernTip()
+            mod:SwitchSendUI("modern")
+        end)
+
+        local later = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        later:SetSize(90, 20)
+        later:SetPoint("BOTTOMLEFT", f, "BOTTOM", 2, 8)
+        later:SetText(L["Not now"])
+        later:SetScript("OnClick", _dismissModernTip)
+
+        f:SetScript("OnShow", function(self)
+            self:SetHeight(10 + title:GetStringHeight() + 4 + text:GetStringHeight() + 8 + 20 + 8)
+        end)
+        modernTip = f
+    end
+    modernTip:SetFrameStrata("FULLSCREEN_DIALOG")
+    modernTip:ClearAllPoints()
+    modernTip:SetPoint("TOPLEFT", queue, "TOPRIGHT", 6, 0)
+    modernTip:Show()
+end
+
 function mod:ShowSendQueueGUI()
     local tooltip = BulkMail.sendQueueTooltip
     if not tooltip then
@@ -252,6 +317,7 @@ function mod:ShowSendQueueGUI()
         tooltip.OnRelease = function()
             _detachRecipientBar()
             BulkMail.sendQueueTooltip = nil
+            if modernTip then modernTip:Hide() end
         end
         tooltip:EnableMouse(true)
         tooltip:SetScript("OnDragStart", tooltip.StartMoving)
@@ -400,4 +466,5 @@ function mod:ShowSendQueueGUI()
             tooltip:SetHeight(mailFrameH)
         end
     end
+    _showModernTip(tooltip)
 end

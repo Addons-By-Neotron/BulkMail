@@ -528,9 +528,35 @@ local function goldToAdd()
     return dest, amount
 end
 
+-- With Always ticked, the boxes are the rule: a different amount or recipient
+-- there is a change to the rule, not a one-off. Returns the new keep amount
+-- and recipient, or nil when the boxes match the rule (or no rule is on).
+local function ruleChange()
+    local rule = mod.db.char.goldRule
+    if not rule or not rule.enabled or goldMode() ~= "keep" then return end
+    local keep, dest = typedCopper(), goldRecipient()
+    if not keep or not dest then return end
+    if keep == (rule.keep or 0) and dest:lower() == (rule.dest or ""):lower() then return end
+    return keep, dest
+end
+
 local function addGold()
     if S.sendRun then
         mod:Print(L["The queue can't be changed while mail is being sent."])
+        return
+    end
+    local keep, ruleDest = ruleChange()
+    if keep then
+        local rule = mod.db.char.goldRule
+        -- gold queued by hand for the old or new recipient would hide the rule
+        model.setGold(rule.dest, nil)
+        model.setGold(ruleDest, nil)
+        rule.keep, rule.dest = keep, ruleDest
+        model.skipGoldRule(false)
+        moneyClearFocus()
+        frame.goldTo:ClearFocus()
+        mod:RefreshSendQueueGUI()
+        SendMailFrame_CanSend()
         return
     end
     local dest, amount = goldToAdd()
@@ -592,7 +618,11 @@ local function updateGoldLine()
         if frame.goldTo:GetText() == "" then frame.goldTo:SetText(rule.dest or "") end
     end
     local dest, amount = goldToAdd()
-    if dest and not S.sendRun then
+    local newKeep, newDest = ruleChange()
+    if newKeep and not S.sendRun then
+        frame.goldAdd:Enable()
+        frame.goldAdd.tip = fmt(L["Change the gold rule: keep %s, send the rest to %s."], moneyText(newKeep), newDest)
+    elseif dest and not S.sendRun then
         frame.goldAdd:Enable()
         frame.goldAdd.tip = fmt(L["Queue %s for %s."], moneyText(amount), dest)
     else
@@ -1024,6 +1054,11 @@ local function createFrame()
         if not f.moved then position() end
     end)
 
+    -- Money changes a moment after a mail is sent or taken; "You have" and
+    -- the gold rule's amount follow it.
+    f:RegisterEvent("PLAYER_MONEY")
+    f:SetScript("OnEvent", function() scheduleRefresh() end)
+
     f:SetScript("OnHide", function()
         if mod.sendQueueTooltip == f then mod.sendQueueTooltip = nil end
         ns.modernToBox = nil
@@ -1099,6 +1134,8 @@ function mod:SwitchSendUI(style)
     local wasShown = mod.sendQueueTooltip ~= nil
     mod:HideSendQueueGUI()
     mod.db.profile.uiStyle = style
+    -- they've found it: no need for the first-time callout
+    if style == "modern" then mod.db.global.modernTipSeen = true end
     if wasShown then mod:ShowSendQueueGUI() end
     SendMailFrame_CanSend()
 end
